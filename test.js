@@ -187,13 +187,19 @@ async function accept(code) {
   $('inText').value = '';
 }
 
+/* 처음으로: 새로고침이 카메라·연결·화면 상태를 가장 확실하게 비운다 */
+$('back').onclick = () => {
+  if (peers.some(p => p.ch?.readyState === 'open') && !confirm('연결이 모두 끊깁니다. 처음으로 돌아갈까요?')) return;
+  location.reload();
+};
 $('beHost').onclick = () => {
+  $('back').hidden = false;
   role = 'host'; $('roles').hidden = true; $('access').hidden = true; $('chat').hidden = false;
   showInput('클라이언트 폰에 뜬 QR을 스캔하세요.');
 };
 $('beClient').onclick = async () => {
   try {
-    role = 'client'; $('roles').hidden = true; $('access').hidden = true; $('signal').hidden = false; $('step').textContent = '코드 만드는 중…';
+    $('back').hidden = false; role = 'client'; $('roles').hidden = true; $('access').hidden = true; $('signal').hidden = false; $('step').textContent = '코드 만드는 중…';
     pending = newPeer();
     wire(pending, pending.pc.createDataChannel('t'));
     await pending.pc.setLocalDescription(await pending.pc.createOffer());
