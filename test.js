@@ -67,8 +67,13 @@ function draw(p) {
   const ago = p.last ? Math.round((Date.now() - p.last) / 1000) : null;
   const up = p.ch?.readyState === 'open' && ago !== null && ago <= 6;
   p.el.className = 'peer ' + (up ? 'ok' : 'bad');
-  p.el.textContent = `상대 ${p.n}: ${up ? '통신 중' : '끊김'} · 상태 ${p.pc.connectionState} · 왕복 ${p.rtt ?? '-'}ms · 마지막 수신 ${ago ?? '-'}초 전` +
-    (p.path ? ` · 경로 ${p.path}` : '') + (p.gap ? ` · 최근 공백 ${p.gap}초` : '');
+  const rows = [['상태', p.pc.connectionState], ['왕복', p.rtt === null ? '-' : `${p.rtt}ms`], ['마지막 수신', ago === null ? '-' : `${ago}초 전`]];
+  if (p.path) rows.push(['경로', p.path]);
+  if (p.gap) rows.push(['최근 공백', `${p.gap}초`]);
+  const h = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };
+  const head = h('div', '', 'head'); head.append(h('span', `상대 ${p.n}`), h('span', up ? '통신 중' : '끊김', 'badge'));
+  const dl = h('dl', '', 'stats'); for (const [k, v] of rows) dl.append(h('dt', k), h('dd', v));
+  p.el.replaceChildren(head, dl);
 }
 setInterval(() => {
   for (const p of peers) {
