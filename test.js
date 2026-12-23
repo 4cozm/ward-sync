@@ -188,12 +188,12 @@ async function accept(code) {
 }
 
 $('beHost').onclick = () => {
-  role = 'host'; $('roles').hidden = true; $('access').open = false; $('chat').hidden = false;
+  role = 'host'; $('roles').hidden = true; $('access').hidden = true; $('chat').hidden = false;
   showInput('클라이언트 폰에 뜬 QR을 스캔하세요.');
 };
 $('beClient').onclick = async () => {
   try {
-    role = 'client'; $('roles').hidden = true; $('access').open = false; $('signal').hidden = false; $('step').textContent = '코드 만드는 중…';
+    role = 'client'; $('roles').hidden = true; $('access').hidden = true; $('signal').hidden = false; $('step').textContent = '코드 만드는 중…';
     pending = newPeer();
     wire(pending, pending.pc.createDataChannel('t'));
     await pending.pc.setLocalDescription(await pending.pc.createOffer());
