@@ -43,6 +43,12 @@
   pre { background: #010409; border: 1px solid var(--line); border-radius: 10px; color: #adbac7; padding: 12px; margin: 0;
         min-height: 80px; max-height: 320px; overflow: auto; font: 12px/1.7 ui-monospace, monospace;
         white-space: pre-wrap; word-break: break-all; }
+  .opt { display: block; color: var(--dim); font-size: 14px; margin: 10px 0; }
+  .opt input { width: auto; margin: 0 6px 0 0; }
+  details { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; }
+  summary { cursor: pointer; font-weight: 600; }
+  #accessQr { max-width: 260px; }
+  #accessUrl { text-align: center; color: var(--dim); font-size: 13px; word-break: break-all; margin: 0; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -54,6 +60,14 @@
   <button id="beHost" class="pri">이 기기 = 아이패드(호스트)</button>
   <button id="beClient">이 기기 = 직원 폰(클라이언트)</button>
 </div>
+
+<label class="opt"><input type="checkbox" id="long"> 긴 코드 사용 (연결이 실패할 때만)</label>
+
+<details id="access" open>
+  <summary>다른 폰 접속 QR (기본 카메라로 찍기)</summary>
+  <canvas id="accessQr"></canvas>
+  <p id="accessUrl"></p>
+</details>
 
 <section id="signal" hidden>
   <p id="step"></p>

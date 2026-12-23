@@ -12,12 +12,48 @@ const fail = e => { $('err').textContent = e ? String(e.message || e) : ''; if (
 const b64 = bytes => btoa(String.fromCharCode(...bytes));
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+/* 짧은 코드: 상대가 꼭 알아야 하는 값만 담고, 받는 쪽이 SDP를 다시 조립한다.
+   W1 | o(제안)·a(응답) | setup | ufrag | pwd | 지문(base64) | 주소 포트;주소 포트 */
+const UUID_LOCAL = /^([0-9a-f]{8})-([0-9a-f]{4})-([0-9a-f]{4})-([0-9a-f]{4})-([0-9a-f]{12})\.local$/;
+const packAddr = a => { const m = a.match(UUID_LOCAL); return m ? '~' + b64(Uint8Array.from(m.slice(1).join('').match(/../g), h => parseInt(h, 16))) : a; };
+function unpackAddr(a) {
+  if (a[0] !== '~') return a;
+  const h = [...unb64(a.slice(1))].map(x => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}.local`;
+}
+function shortCode(desc) {
+  const get = re => desc.sdp.match(re)?.[1];
+  const ufrag = get(/^a=ice-ufrag:(\S+)/m), pwd = get(/^a=ice-pwd:(\S+)/m), setup = get(/^a=setup:(\S+)/m);
+  const fp = get(/^a=fingerprint:sha-256 (\S+)/m), mid = get(/^a=mid:(\S+)/m);
+  const cands = [...desc.sdp.matchAll(/^a=candidate:\S+ 1 udp \d+ (\S+) (\d+) typ host/gim)].map(m => `${packAddr(m[1])} ${m[2]}`);
+  if (!ufrag || !pwd || !setup || !fp || mid !== '0' || !cands.length) return null;   // 형식이 예상과 다르면 긴 코드로
+  return ['W1', desc.type[0], setup, ufrag, pwd, b64(Uint8Array.from(fp.split(':'), h => parseInt(h, 16))), cands.join(';')].join('|');
+}
+function fromShort(code) {
+  const [, t, setup, ufrag, pwd, fp, cands] = code.split('|');
+  const sdp = ['v=0', 'o=- 1 2 IN IP4 127.0.0.1', 's=-', 't=0 0', 'a=group:BUNDLE 0',
+    'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', 'c=IN IP4 0.0.0.0',
+    ...cands.split(';').map((c, i) => { const [addr, port] = c.split(' '); return `a=candidate:${i + 1} 1 udp ${2113937151 - i} ${unpackAddr(addr)} ${port} typ host`; }),
+    `a=ice-ufrag:${ufrag}`, `a=ice-pwd:${pwd}`,
+    `a=fingerprint:sha-256 ${[...unb64(fp)].map(x => x.toString(16).padStart(2, '0').toUpperCase()).join(':')}`,
+    `a=setup:${setup}`, 'a=mid:0', 'a=sctp-port:5000', ''].join('\r\n');
+  return { type: t === 'o' ? 'offer' : 'answer', sdp };
+}
 async function encode(desc) {
-  const bytes = new TextEncoder().encode(JSON.stringify({ type: desc.type, sdp: desc.sdp }));
-  return window.CompressionStream ? 'Z' + b64(await pipe(bytes, new CompressionStream('deflate-raw'))) : 'P' + b64(bytes);
+  const short = !$('long').checked && shortCode(desc);
+  let code = short;
+  if (!code) {
+    const bytes = new TextEncoder().encode(JSON.stringify({ type: desc.type, sdp: desc.sdp }));
+    code = window.CompressionStream ? 'Z' + b64(await pipe(bytes, new CompressionStream('deflate-raw'))) : 'P' + b64(bytes);
+  }
+  log(`${short ? '짧은' : '긴'} 코드 생성: ${code.length}자`);
+  return code;
 }
 async function decode(code) {
-  const t = code.replace(/\s/g, '');
+  const c = code.trim();
+  if (c.startsWith('W1|')) return fromShort(c);
+  const t = c.replace(/\s/g, '');
+  if (t[0] !== 'Z' && t[0] !== 'P') throw new Error('연결 코드가 아닙니다');
   let bytes = unb64(t.slice(1));
   if (t[0] === 'Z') bytes = await pipe(bytes, new DecompressionStream('deflate-raw'));
   return JSON.parse(new TextDecoder().decode(bytes));
@@ -102,8 +138,11 @@ async function gathered(pc) {
 function showCode(code, text) {
   $('step').textContent = text;
   $('out').hidden = false; $('outText').value = code;
-  const q = qrcode(0, 'L'); q.addData(code); q.make();
-  const n = q.getModuleCount(), cell = 6, quiet = 4, c = $('qr');
+  drawQr($('qr'), code);
+}
+function drawQr(c, text) {
+  const q = qrcode(0, 'L'); q.addData(text); q.make();
+  const n = q.getModuleCount(), cell = 8, quiet = 4;
   c.width = c.height = (n + quiet * 2) * cell;
   const g = c.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
@@ -149,12 +188,12 @@ async function accept(code) {
 }
 
 $('beHost').onclick = () => {
-  role = 'host'; $('roles').hidden = true; $('chat').hidden = false;
+  role = 'host'; $('roles').hidden = true; $('access').open = false; $('chat').hidden = false;
   showInput('클라이언트 폰에 뜬 QR을 스캔하세요.');
 };
 $('beClient').onclick = async () => {
   try {
-    role = 'client'; $('roles').hidden = true; $('signal').hidden = false; $('step').textContent = '코드 만드는 중…';
+    role = 'client'; $('roles').hidden = true; $('access').open = false; $('signal').hidden = false; $('step').textContent = '코드 만드는 중…';
     pending = newPeer();
     wire(pending, pending.pc.createDataChannel('t'));
     await pending.pc.setLocalDescription(await pending.pc.createOffer());
@@ -170,3 +209,8 @@ $('send').onclick = () => {
   const text = $('msg').value.trim(); if (!text) return;
   broadcast({ t: 'msg', text }); log('나 → ' + text); $('msg').value = '';
 };
+
+/* 다른 폰이 기본 카메라로 찍어 이 페이지를 여는 QR */
+const pageUrl = location.origin + location.pathname;
+drawQr($('accessQr'), pageUrl);
+$('accessUrl').textContent = pageUrl;
