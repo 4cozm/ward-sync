@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebRTC 직접 연결 시험</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0 auto; padding: 16px; max-width: 560px; line-height: 1.5; }
+  button { font-size: 17px; padding: 12px 16px; margin: 4px 4px 4px 0; }
+  textarea, input { font-size: 16px; width: 100%; box-sizing: border-box; }
+  canvas, video { width: 100%; max-width: 440px; display: block; margin: 8px auto; }
+  pre { background: #f2f2f2; padding: 8px; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+  .peer { border: 1px solid #999; border-radius: 8px; padding: 8px; margin: 8px 0; }
+  .ok { border-color: #0a7d28; background: #eefaf0; }
+  .bad { border-color: #c0261c; background: #fdf0ef; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h2>WebRTC 직접 연결 시험</h2>
+<p>외부 중계 서버 없음. <b>가짜 문구만 보내세요.</b></p>
+
+<div id="roles">
+  <button id="beHost">이 기기 = 아이패드(호스트)</button>
+  <button id="beClient">이 기기 = 직원 폰(클라이언트)</button>
+</div>
+
+<section id="signal" hidden>
+  <p id="step"></p>
+  <div id="out" hidden>
+    <canvas id="qr"></canvas>
+    <textarea id="outText" rows="3" readonly></textarea>
+    <button id="copy">코드 복사</button>
+  </div>
+  <div id="in" hidden>
+    <button id="scan">상대 QR 스캔</button>
+    <video id="video" playsinline muted hidden></video>
+    <textarea id="inText" rows="3" placeholder="또는 상대 코드를 붙여넣기"></textarea>
+    <button id="apply">붙여넣은 코드 적용</button>
+  </div>
+  <p id="err" style="color:#c0261c"></p>
+</section>
+
+<section id="chat" hidden>
+  <input id="msg" placeholder="시험 문구">
+  <button id="send">모두에게 보내기</button>
+  <div id="peers"></div>
+</section>
+
+<pre id="log"></pre>
+
+<script src="vendor/qrcode.js"></script>
+<script src="vendor/jsQR.js"></script>
+<script src="test.js"></script>
+</body>
+</html>
