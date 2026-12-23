@@ -65,7 +65,7 @@ function newPeer() {
   const el = document.createElement('div'); el.className = 'peer';
   const p = { pc, el, ch: null, n: peers.length + 1, last: 0, rtt: null, path: '', gap: 0 };
   peers.push(p); $('peers').appendChild(el);
-  pc.onconnectionstatechange = () => { log(`상대 ${p.n}: ${pc.connectionState}`); if (pc.connectionState === 'connected') onConnected(p); draw(p); };
+  pc.onconnectionstatechange = () => { log(`상대 ${p.n}: ${pc.connectionState}`); if (pc.connectionState === 'connected') onConnected(p); if (pc.connectionState === 'failed') diagnose(p).catch(fail); draw(p); };
   return p;
 }
 function wire(p, ch) {
@@ -129,10 +129,39 @@ async function gathered(pc) {
   }
   const lines = pc.localDescription.sdp.split(/\r?\n/).filter(l => l.startsWith('a=candidate:'));
   const mdns = lines.filter(l => l.includes('.local ')).length;
-  log(`내 주소 후보 ${lines.length}개 (임시 이름 .local ${mdns}개, IP 직접 ${lines.length - mdns}개)`);
+  log(`내 주소 후보 ${lines.length}개 (임시 이름 .local ${mdns}개, IP 직접 ${lines.length - mdns}개)\n  ${candidatesOf(pc.localDescription.sdp).join('\n  ')}`);
   if (!lines.length) throw new Error('주소 후보가 없습니다. 와이파이 연결을 확인하세요');
   return pc.localDescription;
 }
+
+/* ---------- 진단: 어디서 끊기는지 로그에 남긴다 ---------- */
+const candidatesOf = sdp => [...sdp.matchAll(/^a=candidate:\S+ \d (\w+) \d+ (\S+) (\d+) typ (\w+)/gim)].map(m => `${m[2]}:${m[3]} ${m[1]} ${m[4]}`);
+async function diagnose(p) {
+  const stats = await p.pc.getStats(), pairs = [];
+  stats.forEach(r => { if (r.type === 'candidate-pair') pairs.push(r); });
+  let sent = 0, answered = 0, received = 0;
+  const lines = pairs.map(r => {
+    const a = stats.get(r.localCandidateId), b = stats.get(r.remoteCandidateId);
+    const where = c => `${c?.address || c?.ip || '(숨김)'}:${c?.port ?? '?'} ${c?.candidateType || '?'}`;
+    sent += r.requestsSent || 0; answered += r.responsesReceived || 0; received += r.requestsReceived || 0;
+    return `  ${where(a)} → ${where(b)} · ${r.state} · 보냄 ${r.requestsSent ?? '?'} 응답 ${r.responsesReceived ?? '?'} 받음 ${r.requestsReceived ?? '?'}`;
+  });
+  let verdict;
+  if (p.pc.connectionState === 'connected') verdict = '연결돼 있음';
+  else if (!p.pc.remoteDescription) verdict = '상대 코드를 아직 적용하지 않음';
+  else if (!pairs.length) verdict = '시도할 주소 조합이 없음 (상대의 .local 이름을 못 찾았을 수 있음)';
+  else if (answered) verdict = '주소는 통함. 그 뒤 암호화 단계에서 멈춤';
+  else if (received) verdict = '상대 신호는 오는데 내 신호의 응답이 없음';
+  else if (sent) verdict = '보냈지만 아무 응답 없음 (기기 간 통신 차단 가능성)';
+  else verdict = '판단할 통계가 부족함';
+  log([`진단 상대 ${p.n}: ${verdict}`, `  연결 ${p.pc.connectionState} / ICE ${p.pc.iceConnectionState}`, ...lines].join('\n'));
+}
+$('report').onclick = async () => {
+  for (const p of peers) await diagnose(p).catch(fail);
+  const text = `${navigator.userAgent}\n역할 ${role || '미선택'}\n${$('log').textContent}`;
+  $('reportText').value = text; $('reportText').hidden = false;
+  navigator.clipboard.writeText(text).then(() => { $('report').textContent = '복사했습니다'; }, () => $('reportText').select());
+};
 
 /* ---------- 화면 ---------- */
 function showCode(code, text) {
@@ -172,6 +201,7 @@ async function scan() {
 async function accept(code) {
   fail(); stopScan();
   const desc = await decode(code);
+  log(`상대 코드 읽음 (${code.trim().startsWith('W1|') ? '짧은' : '긴'} 코드)\n  ${candidatesOf(desc.sdp).join('\n  ')}`);
   if (role === 'host') {
     if (desc.type !== 'offer') throw new Error('클라이언트의 QR이 아닙니다');
     const p = newPeer();
@@ -183,6 +213,12 @@ async function accept(code) {
     if (desc.type !== 'answer') throw new Error('호스트의 응답 QR이 아닙니다');
     await pending.pc.setRemoteDescription(desc);
     $('step').textContent = '연결 중…';
+    const p = pending;
+    setTimeout(() => {
+      if (p.pc.connectionState === 'connected') return;
+      $('step').textContent = '연결이 안 됩니다. 아래 "진단 기록 복사"를 눌러 주세요. (호스트 쪽도)';
+      diagnose(p).catch(fail);
+    }, 15000);
   }
   $('inText').value = '';
 }
